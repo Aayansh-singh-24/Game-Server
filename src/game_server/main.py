@@ -4,6 +4,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from game_server.config.db import engine, mongo_client, mongo_db
+from game_server.config.db import Base
+from game_server.user import models as user_models  # noqa: F401 - register model metadata
+from game_server.user.route import router as auth_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -18,6 +21,8 @@ async def lifespan(app: FastAPI):
     try:
         async with engine.connect():
             pass
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
         logger.info("PostgreSQL connection is ready")
 
         await mongo_db.command("ping")
@@ -38,6 +43,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Game Server", lifespan=lifespan)
+app.include_router(auth_router)
 
 @app.get("/")
 def home():

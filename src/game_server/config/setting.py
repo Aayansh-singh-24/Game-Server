@@ -12,6 +12,9 @@ class Setting(BaseSettings):
 
     POSTGRES_DATABASE_URL: str
     MONGODB_DATABASE_URL: str
+    JWT_SECRET_KEY: str
+    JWT_ALGORITHM: str 
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int 
 
 
 setting = Setting()
