@@ -1,85 +1,55 @@
-"""Registration and login business logic, following queue_service's controller pattern."""
+"""HTTP-facing user operations that coordinate the user service."""
 
 import logging
 
 from fastapi import Depends, Header, HTTPException, status
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from game_server.config.db import get_postgres_db
 from game_server.user.models import User
 from game_server.user.schemas import LoginRequest, RegistrationRequest
-from game_server.user.security import create_access_token, get_user_id_from_token, hash_password, verify_password
+from game_server.user.services import userAccount
 
 logger = logging.getLogger(__name__)
 
 
 async def register(body: RegistrationRequest, db: AsyncSession) -> User:
-    user = User(
-        name=body.name,
-        username=body.username,
-        email=body.email,
-        hashed_password=hash_password(body.password),
-        gender=body.gender,
-        age=body.age,
-    )
-    db.add(user)
+    user = userAccount(db=db)
     try:
-        await db.commit()
-        await db.refresh(user)
+        return await user.register(body)
     except IntegrityError as exc:
-        await db.rollback()
         logger.info("User registration conflicted for username %s", body.username)
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username or email is already registered.") from exc
-    except Exception:
-        await db.rollback()
-        logger.exception("Failed to register user %s", body.username)
-        raise
-    logger.info("Registered user %s", user.username)
-    return user
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username or email is already registered.",
+        ) from exc
 
 
 async def login(body: LoginRequest, db: AsyncSession) -> dict:
-    result = await db.execute(select(User).where(User.username == body.username))
-    user = result.scalar_one_or_none()
-    if user is None or not verify_password(body.password, user.hashed_password):
+    result = await userAccount(db=db).login(body)
+    if result is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
-    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": user}
+    return result
 
 
 async def get_current_user(
     authorization: str | None = Header(default=None, alias="Authorization"),
     db: AsyncSession = Depends(get_postgres_db),
 ) -> User:
-    
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
+    current_user = await userAccount(db=db).get_current_user(authorization)
+    if current_user is None:
+        detail = "A bearer access token is required."
+        scheme, _, token = (authorization or "").partition(" ")
+        if scheme.lower() == "bearer" and token.strip():
+            detail = "Invalid or expired access token."
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="A bearer access token is required.",
+            detail=detail,
             headers={"WWW-Authenticate": "Bearer"},
         )
-
-    user_id = get_user_id_from_token(token.strip())
-    if user_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired access token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired access token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return user
+    return current_user
