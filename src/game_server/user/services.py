@@ -13,6 +13,7 @@ from game_server.user.security import (
     get_user_id_from_token,
     hash_password,
     verify_password,
+    verify_unknown_user_password,
 )
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,10 @@ class userAccount:
     async def login(self, body: LoginRequest) -> dict | None:
         result = await self.db.execute(select(User).where(User.username == body.username))
         user = result.scalar_one_or_none()
-        if user is None or not verify_password(body.password, user.hashed_password):
+        if user is None:
+            verify_unknown_user_password(body.password)
+            return None
+        if not verify_password(body.password, user.hashed_password):
             return None
 
         return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": user}

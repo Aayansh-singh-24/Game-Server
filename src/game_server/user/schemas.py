@@ -24,7 +24,7 @@ class RegistrationRequest(BaseModel):
     @field_validator("username")
     @classmethod
     def normalize_username(cls, value: str) -> str:
-        return value.lower()
+        return value.strip().lower()
 
 
     @field_validator("email")

@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 engine = create_async_engine(
     setting.POSTGRES_DATABASE_URL,
     echo=False,
+    pool_pre_ping=True,
+    pool_recycle=1800,
     connect_args={"timeout": 10},
 )
 SessionLocal = async_sessionmaker(
@@ -36,7 +38,12 @@ async def get_postgres_db():
 
 
 # MongoDB via PyMongo's async client, matching the matchmaking service setup.
-mongo_client = AsyncMongoClient(setting.MONGODB_DATABASE_URL, timeoutMS=10_000)
+mongo_client = AsyncMongoClient(
+    setting.MONGODB_DATABASE_URL,
+    timeoutMS=10_000,
+    serverSelectionTimeoutMS=10_000,
+    retryWrites=True,
+)
 mongo_db = mongo_client["player-skills"]
 
 
